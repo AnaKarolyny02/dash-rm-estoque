@@ -143,6 +143,20 @@ tr.det>td{background:var(--panel2);padding:10px 12px}
 .rep .card p{margin:0;color:var(--mute);font-size:14px;flex:1}
 .note{font-size:13px;color:var(--mute)}
 .hidden{display:none!important}
+body.locked .top,body.locked .wrap{visibility:hidden}
+.gate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:radial-gradient(1200px 600px at 10% -10%,rgb(23 138 60/.22),transparent 60%),var(--bg)}
+.gate::before{content:"";position:fixed;left:0;right:0;top:0;height:6px;background:linear-gradient(90deg,var(--green) 0 82%,#f5c400 82% 88%,var(--red) 88%)}
+.gcard{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:28px 26px;box-shadow:0 10px 40px rgb(0 0 0/.12);display:grid;gap:12px}
+.glogo{background:#fff;border-radius:12px;padding:8px;justify-self:start;border:1px solid var(--line)}.glogo img{height:62px;display:block}
+.gcard h1{margin:4px 0 0;font-size:26px;line-height:1.1}
+.gsub{margin:0 0 4px;color:var(--mute);font-size:14px}
+.gcard label{display:grid;gap:5px;font-weight:600;font-size:14px}
+.gcard input{height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--panel2);font-size:16px;width:100%}
+.gpw{position:relative;display:block}.gpw .glink{position:absolute;right:8px;top:50%;transform:translateY(-50%)}
+.gbtn{height:48px;justify-content:center;font-size:16px;margin-top:4px}
+.glink{border:0;background:none;color:var(--green2);font-weight:600;font-size:13.5px;padding:6px 4px;cursor:pointer}
+.gmsg{margin:0;font-size:14px;min-height:1px}.gmsg.err{color:var(--c-no)}.gmsg.ok{color:var(--c-ok)}
+.gfoot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;z-index:50;max-width:92vw}
 .prev{width:100%;height:70vh;border:1px solid var(--line);border-radius:12px;background:#fff}
 .empty{padding:30px;text-align:center;color:var(--mute)}
@@ -161,6 +175,7 @@ tr.det>td{background:var(--panel2);padding:10px 12px}
    <button class="ib" id="bFil" aria-expanded="true" title="Mostrar ou esconder filtros"><svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg><span class="lbl">Filtros</span></button>
    <button class="ib" id="bTema" title="Modo claro / escuro"><svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg><span class="lbl" id="lTema">Escuro</span></button>
    <button class="ib" id="bFull" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span class="lbl">Tela cheia</span></button>
+   <button class="ib hidden" id="bSairTopo" title="Sair da conta"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span class="lbl">Sair</span></button>
    <a class="ib pri" href="#relatorios" style="text-decoration:none"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h8"/></svg><span class="lbl">Relatórios</span></a>
   </div>
  </div>
@@ -327,6 +342,18 @@ tr.det>td{background:var(--panel2);padding:10px 12px}
     </ul></div>
   </section>
  </main>
+</div>
+<div class="gate hidden" id="gate" role="dialog" aria-modal="true" aria-labelledby="gT">
+ <form class="gcard" id="gForm" autocomplete="on">
+  <div class="glogo"><img src="" id="gLogo" alt="Oliveira Energia"></div>
+  <h1 id="gT">Atendimento de RMs × Estoque</h1>
+  <p class="gsub">Almoxarifado – Planejamento e Logística. Entre com seu usuário para ver os dados.</p>
+  <label>E-mail<input id="gEmail" type="email" autocomplete="username" required></label>
+  <label>Senha<span class="gpw"><input id="gSenha" type="password" autocomplete="current-password" required><button type="button" id="gVer" class="glink">Mostrar</button></span></label>
+  <button class="ib pri gbtn" id="gEntrar" type="submit">Entrar</button>
+  <p class="gmsg" id="gMsg" role="alert"></p>
+  <div class="gfoot"><button type="button" class="glink" id="gEsqueci">Esqueci minha senha</button><button type="button" class="glink hidden" id="gOff">Continuar sem login (dados deste computador)</button></div>
+ </form>
 </div>
 <div class="toast hidden" id="toast" role="status"></div>
 
@@ -937,7 +964,12 @@ const CLOUD = (() => {
   const lerHist = id => get('historico/' + id);
   async function historico() { const h = await get('historicoMeta') || {}; return Object.entries(h).map(([id, m]) => Object.assign({ id }, m)).sort((a, b) => b.id.localeCompare(a.id)); }
   const lerVersao = id => get('historico/' + id);
-  return { get cfg() { return cfg; }, ready, logged, login, logout, forget, salvar, lerMeta, lerAtual, historico, lerVersao, setCfg(u, k) { cfg.url = clean(u); cfg.apiKey = String(k || '').trim(); save(); }, publicCfg: () => ({ url: cfg.url || '', apiKey: cfg.apiKey || '' }) };
+  async function resetSenha(email) {
+    if (!cfg.apiKey) throw new Error('dash sem configuração do Firebase');
+    await jfetch(`https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(cfg.apiKey)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestType: 'PASSWORD_RESET', email }) }).catch(e => { throw new Error(tr(e)); });
+  }
+  return { get cfg() { return cfg; }, resetSenha, ready, logged, login, logout, forget, salvar, lerMeta, lerAtual, historico, lerVersao, setCfg(u, k) { cfg.url = clean(u); cfg.apiKey = String(k || '').trim(); save(); }, publicCfg: () => ({ url: cfg.url || '', apiKey: cfg.apiKey || '' }) };
 })();
 </script>
 <script>{
@@ -1508,19 +1540,57 @@ async function syncNuvem(manual) {
   } catch (e) { setNuvem(false, !CLOUD.logged() && /permissão/.test(e.message) ? 'entre com seu login para ler os dados da nuvem' : e.message); if (manual) toast('Nuvem: ' + e.message, 6000); }
   if (CLOUD.ready()) listarHist();
 }
+async function aposLogin() {
+  const m = await CLOUD.lerMeta().catch(() => null);
+  if (BASE && (!m || BASE.dirty)) { const mm = await CLOUD.salvar(BASE); BASE.cloudId = mm.id; BASE.dirty = false; await saveBase(BASE); toast(m ? 'A atualização feita neste computador foi enviada para a nuvem.' : 'A base atual foi salva na nuvem (primeiro backup).'); }
+  await syncNuvem(false);
+}
 $('#fbEntrar').onclick = async e => {
   const b = e.currentTarget; b.disabled = true; b.textContent = 'Conectando…';
   try {
     await CLOUD.login($('#fbUrl').value, $('#fbKey').value, $('#fbEmail').value.trim(), $('#fbSenha').value);
-    $('#fbSenha').value = ''; toast('Conectado à nuvem.');
-    const m = await CLOUD.lerMeta().catch(() => null);
-    if (BASE && (!m || BASE.dirty)) { const mm = await CLOUD.salvar(BASE); BASE.cloudId = mm.id; BASE.dirty = false; await saveBase(BASE); toast(m ? 'Conectado. A atualização feita neste computador foi enviada para a nuvem.' : 'Conectado. A base atual foi salva na nuvem (primeiro backup).'); }
-    await syncNuvem(false);
+    $('#fbSenha').value = ''; toast('Conectado à nuvem.'); fecharLogin(); await aposLogin();
   } catch (err) { toast('Não conectou: ' + err.message, 7000); }
   b.disabled = false; b.textContent = 'Conectar';
 };
+/* ---------- tela de login ao abrir ---------- */
+$('#gLogo').src = $('#logoImg').src;
+const precisaLogin = () => CLOUD.ready() && !CLOUD.logged();
+function abrirLogin(msg) {
+  document.body.classList.add('locked'); $('#gate').classList.remove('hidden');
+  $('#gMsg').textContent = msg || ''; $('#gMsg').className = 'gmsg';
+  $('#gOff').classList.toggle('hidden', !BASE);
+  setTimeout(() => ($('#gEmail').value ? $('#gSenha') : $('#gEmail')).focus(), 50);
+}
+function fecharLogin() { document.body.classList.remove('locked'); $('#gate').classList.add('hidden'); $('#bSairTopo').classList.toggle('hidden', !CLOUD.logged()); }
+$('#gForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const b = $('#gEntrar'), em = $('#gEmail').value.trim(), se = $('#gSenha').value;
+  if (!em || !se) { $('#gMsg').textContent = 'Informe e-mail e senha.'; $('#gMsg').className = 'gmsg err'; return; }
+  b.disabled = true; b.textContent = 'Entrando…'; $('#gMsg').textContent = '';
+  try {
+    await CLOUD.login(CLOUD.cfg.url, CLOUD.cfg.apiKey, em, se);
+    $('#gSenha').value = ''; ls.set('dashUltimoEmail', em); fecharLogin(); setNuvem(true);
+    toast('Bem-vindo(a)! Carregando a versão da nuvem…'); await aposLogin();
+  } catch (err) { $('#gMsg').textContent = 'Não foi possível entrar: ' + err.message; $('#gMsg').className = 'gmsg err'; }
+  b.disabled = false; b.textContent = 'Entrar';
+});
+$('#gEsqueci').onclick = async () => {
+  const em = $('#gEmail').value.trim();
+  if (!em) { $('#gMsg').textContent = 'Digite seu e-mail acima e clique de novo em “Esqueci minha senha”.'; $('#gMsg').className = 'gmsg err'; return; }
+  try { await CLOUD.resetSenha(em); $('#gMsg').textContent = `Enviamos um e-mail para ${em} com o link para criar uma nova senha. Veja também a caixa de spam.`; $('#gMsg').className = 'gmsg ok'; }
+  catch (err) { $('#gMsg').textContent = 'Não consegui enviar: ' + err.message; $('#gMsg').className = 'gmsg err'; }
+};
+$('#gOff').onclick = () => { fecharLogin(); setNuvem(false, 'usando os dados deste computador (sem login)'); };
+$('#gVer').onclick = () => { const i = $('#gSenha'); i.type = i.type === 'password' ? 'text' : 'password'; $('#gVer').textContent = i.type === 'password' ? 'Mostrar' : 'Ocultar'; };
+$('#bSairTopo').onclick = async () => {
+  if (BASE && BASE.dirty) { toast('Há uma atualização deste computador que ainda não foi para a nuvem. Salve antes de sair (aba Atualizar dados).', 7000); location.hash = '#atualizar'; return; }
+  CLOUD.logout(); await clearSaved(); BASE = null; setNuvem(false, 'desconectado');
+  $('#bSairTopo').classList.add('hidden'); abrirLogin('Você saiu. Entre de novo para ver os dados.');
+  const b0 = INI(); if (b0) useBase(b0); else semDados();
+};
 $('#fbSoLer').onclick = async () => { try { CLOUD.setCfg($('#fbUrl').value, $('#fbKey').value); if (!CLOUD.ready()) throw new Error('preencha a URL e a Web API Key'); await syncNuvem(true); } catch (e) { toast(e.message); } };
-$('#fbSair').onclick = () => { if (CLOUD.logged()) CLOUD.logout(); else CLOUD.forget(); setNuvem(false, 'desconectado'); toast('Desconectado da nuvem.'); };
+$('#fbSair').onclick = () => { if (CLOUD.logged()) CLOUD.logout(); else CLOUD.forget(); setNuvem(false, 'desconectado'); $('#bSairTopo').classList.add('hidden'); toast('Desconectado da nuvem.'); if (precisaLogin()) abrirLogin(); };
 $('#fbSalvar').onclick = async e => { if (precisaBase()) return; const b = e.currentTarget; b.disabled = true; try { const m = await CLOUD.salvar(BASE); BASE.cloudId = m.id; BASE.dirty = false; await saveBase(BASE); toast('Base salva na nuvem ✓'); setNuvem(true); listarHist(); } catch (err) { toast('Não salvou: ' + err.message, 6000); } b.disabled = false; };
 $('#fbCarregar').onclick = () => syncNuvem(true);
 $('#fbHist').addEventListener('click', async e => {
@@ -1627,7 +1697,9 @@ addEventListener('hashchange', route); route();
     const pick = ok && (!emb || saved.dirty || saved.cloudId || baseTime(saved) > baseTime(emb)) ? saved : emb;
     if (pick) useBase(pick); else semDados();
   } catch (e) { console.error(e); $('#heroT').textContent = 'Não consegui carregar os dados. Use a aba Atualizar dados.'; }
-  setNuvem(false, 'conectando…'); syncNuvem(false);
+  { const u = ls.get('dashUltimoEmail'); if (u) $('#gEmail').value = u; }
+  if (precisaLogin()) { setNuvem(false, 'aguardando login'); abrirLogin(); }
+  else { fecharLogin(); setNuvem(false, 'conectando…'); syncNuvem(false); }
   try { if (window.claude && claude.use) DL = await claude.use('downloads'); } catch (e) { DL = null; }
 })();
 }
