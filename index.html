@@ -219,7 +219,7 @@ tr.det>td{background:var(--panel2);padding:10px 12px}
   </section>
 
   <section data-view="atendimento" class="card hidden">
-   <div class="tblbar"><div><h2>Atendimento por RM</h2><span class="cnt" id="cntIt"></span></div><span class="note">Uma linha por item de RM. “Saldo que sobra p/ esta RM” já desconta o que foi para RMs mais antigas.</span></div>
+   <div class="tblbar"><div><h2>Atendimento por RM</h2><span class="cnt" id="cntIt"></span></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="note">“Saldo que sobra p/ esta RM” já desconta o que foi para RMs mais antigas.</span><button class="ib pri" id="bAtdPdf">Relatório: o que vamos atender (PDF)</button></div></div>
    <div class="scroll"><table class="stack wide" id="tIt"></table></div><div class="pg" id="pgIt"></div>
   </section>
 
@@ -252,7 +252,8 @@ tr.det>td{background:var(--panel2);padding:10px 12px}
     <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="rFil" checked style="width:18px;height:18px;accent-color:var(--green)"> Aplicar os filtros atuais nos relatórios e na planilha</label>
     <p class="note" id="rFilTxt" style="margin:6px 0 0"></p></div>
    <div class="rep">
-    <div class="card" style="border:2px solid var(--green2)"><h2>Planilha Excel</h2><p>As mesmas abas da planilha: Painel, Atendimento por RM, Resumo por RM, Itens insuficientes, Itens sem estoque e Estoque.</p><button class="ib pri" id="bXls">Baixar Excel (.xlsx)</button></div>
+    <div class="card" style="border:2px solid var(--green2)"><h2>Atendimento por RM</h2><p>O que vamos atender agora: RMs completas e parciais por localidade, itens com quantidade a separar, endereços, conferência e o que fica pendente.</p><button class="ib pri" data-rep="atd">Gerar PDF</button></div>
+    <div class="card"><h2>Planilha Excel</h2><p>As mesmas abas da planilha: Painel, Atendimento por RM, Resumo por RM, Itens insuficientes, Itens sem estoque e Estoque.</p><button class="ib pri" id="bXls">Baixar Excel (.xlsx)</button></div>
     <div class="card"><h2>Relatório gerencial</h2><p>Indicadores, situação por localidade, idade das RMs, principais faltas, RMs a 1 item de ficarem completas e a metodologia.</p><button class="ib pri" data-rep="ger">Gerar PDF</button></div>
     <div class="card"><h2>Lista de separação</h2><p>RMs completas, por localidade e da mais antiga para a mais nova, com itens, quantidades e endereços.</p><button class="ib pri" data-rep="sep">Gerar PDF</button></div>
     <div class="card"><h2>Lista de compras</h2><p>Itens sem estoque e com saldo insuficiente, com demanda, RMs travadas e localidades.</p><button class="ib pri" data-rep="com">Gerar PDF</button></div>
@@ -1334,6 +1335,39 @@ function repSep(rms, filt) {
   if (!C.length) doc.text('Nenhuma RM completa com os filtros atuais.', 12, 50);
   letterhead(doc, 'Lista de separação – RMs completas', filt); return doc;
 }
+function repAtd(rms, filt) {
+  const doc = pdfNew('l'), W = doc.internal.pageSize.getWidth();
+  const A = rms.filter(r => r.sit !== 'A').sort((a, b) => a.cr.localeCompare(b.cr) || (a.sit === b.sit ? 0 : a.sit === 'C' ? -1 : 1) || a.dt - b.dt || a.nu - b.nu);
+  const C = A.filter(r => r.sit === 'C'), E = A.filter(r => r.sit === 'E');
+  const linhas = A.flatMap(r => r.lines.filter(l => l.qtd > 0)), ficam = A.flatMap(r => r.lines.filter(l => l.qtd < l.pend));
+  let y = H2(doc, 'O que vamos atender agora', 39);
+  const K = [[nf(A.length), 'RMs com material para sair', INK], [nf(C.length), 'RMs completas', GRN], [nf(E.length), 'RMs atendidas em parte', AMB], [nf(linhas.length), 'Linhas a separar', GRN], [nf(ficam.length), 'Linhas que ficam pendentes', RED]];
+  const bw = (W - 24 - 12) / 5;
+  K.forEach(([v, t, col], i) => { const x = 12 + i * (bw + 3); doc.setFillColor(246, 248, 246); doc.rect(x, y, bw, 15, 'F'); doc.setFillColor(...col); doc.rect(x, y, 1.4, 15, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...INK); doc.text(v, x + 4, y + 7); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MUT); doc.text(t, x + 4, y + 12); });
+  y += 21;
+  const loc = new Map(); for (const r of A) { const o = loc.get(r.cr) || loc.set(r.cr, { C: 0, E: 0, L: 0, F: 0, old: 0 }).get(r.cr); o[r.sit]++; o.L += r.lines.filter(l => l.qtd > 0).length; o.F += r.lines.filter(l => l.qtd < l.pend).length; o.old = Math.max(o.old, r.idade); }
+  y = H2(doc, 'Resumo por localidade', y);
+  AT(doc, { startY: y, head: [['Localidade', 'RMs completas', 'RMs em parte', 'Linhas a separar', 'Linhas que ficam pendentes', 'RM mais antiga (dias)']],
+    body: [...loc.entries()].map(([k, o]) => [k, o.C, o.E, o.L, o.F, o.old]),
+    foot: [['Total', ...[C.length, E.length, linhas.length, ficam.length, ''].map(v => ({ content: String(v), styles: { halign: 'right' } }))]], showFoot: 'lastPage', footStyles: { fillColor: [230, 238, 232], textColor: INK, fontStyle: 'bold' },
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } } });
+  doc.addPage(); y = H2(doc, 'Detalhe por RM – itens a separar', 39);
+  doc.setFontSize(8.5); doc.setTextColor(...MUT);
+  doc.text('Por localidade: primeiro as RMs completas, depois as parciais, da mais antiga para a mais nova. Só entram as linhas com quantidade a atender; o que fica pendente aparece no fim de cada RM.', 12, y + 2);
+  const body = []; let cur = null;
+  for (const r of A) {
+    if (r.cr !== cur) { cur = r.cr; const o = loc.get(cur); body.push([{ content: `${cur}  –  ${o.C} RM(s) completa(s), ${o.E} em parte`, colSpan: 8, styles: { fillColor: GRN, textColor: 255, fontStyle: 'bold', fontSize: 9 } }]); }
+    body.push([{ content: `RM ${r.nu}   ·   OS ${r.os}   ·   negociada em ${s2br(r.dt)} (${r.idade} dias)   ·   ${topS(r.top)}   ·   ${r.sit === 'C' ? 'COMPLETA' : `EM PARTE: ${r.T + r.P} de ${r.n} itens`}`, colSpan: 8, styles: { fillColor: r.sit === 'C' ? [226, 240, 230] : [252, 241, 220], fontStyle: 'bold', textColor: r.sit === 'C' ? [15, 90, 40] : [140, 90, 0] } }]);
+    for (const l of r.lines.filter(l => l.qtd > 0)) body.push([l.cod, prodTxt(l), l.und, nf(l.pend), { content: nf(l.qtd), styles: { fontStyle: 'bold' } }, l.qtd < l.pend ? { content: `PARCIAL – falta ${nf(l.falta)}`, styles: { textColor: [180, 110, 0], fontStyle: 'bold' } } : 'TOTAL', endTxt(l.ends) + (l.alerta ? `  (ATENÇÃO: estoque em ${l.undEst})` : ''), '[    ]']);
+    const pend = r.lines.filter(l => l.qtd < l.pend);
+    if (pend.length) body.push([{ content: 'Fica pendente: ' + pend.map(l => `${l.cod} ${prodTxt(l).slice(0, 45)} (${nf(l.falta)} ${l.und}${l.st === 'S' ? ', saldo foi p/ RM mais antiga' : l.st === 'N' ? ', não temos' : ''})`).join('; '), colSpan: 8, styles: { fontSize: 7.2, textColor: [170, 40, 30], fontStyle: 'italic' } }]);
+  }
+  AT(doc, { startY: y + 6, head: [['Cód.', 'Produto', 'Und.', 'Pendente', 'Qtd a atender', 'Atendimento', 'Endereço(s) com saldo', 'Conferido']], body,
+    columnStyles: { 0: { cellWidth: 15 }, 1: { cellWidth: 82 }, 2: { cellWidth: 11 }, 3: { halign: 'right', cellWidth: 16 }, 4: { halign: 'right', cellWidth: 19 }, 5: { cellWidth: 30 }, 7: { cellWidth: 18, halign: 'center' } } });
+  if (!A.length) doc.text('Nenhuma RM com material disponível nos filtros atuais.', 12, 50);
+  letterhead(doc, 'Atendimento por RM – o que vamos atender', filt); return doc;
+}
 function repCom(lines, filt) {
   const doc = pdfNew('l'), its = itemsOf(lines), sem = its.filter(i => i.tot <= 0).sort((a, b) => b.nRM - a.nRM || b.dem - a.dem), ins = its.filter(i => i.tot > 0 && i.dem > i.tot).sort((a, b) => b.falta - a.falta);
   let y = H2(doc, `Itens sem estoque – ${nf(sem.length)} itens`, 39);
@@ -1354,7 +1388,7 @@ function repLoc(rms, filt) {
     columnStyles: { 0: { cellWidth: 14 }, 1: { cellWidth: 88 }, 2: { cellWidth: 11 }, 3: { halign: 'right', cellWidth: 17 }, 4: { halign: 'right', cellWidth: 19 }, 5: { halign: 'right', cellWidth: 14 }, 6: { cellWidth: 34 } } });
   letterhead(doc, 'RMs detalhadas por localidade', filt); return doc;
 }
-const REP = { ger: ['Relatorio_Gerencial_RMs', 'Relatório gerencial'], sep: ['Lista_de_Separacao', 'Lista de separação'], com: ['Lista_de_Compras', 'Lista de compras'], loc: ['RMs_por_Localidade', 'RMs detalhadas por localidade'] };
+const REP = { atd: ['Atendimento_por_RM', 'Atendimento por RM – o que vamos atender'], ger: ['Relatorio_Gerencial_RMs', 'Relatório gerencial'], sep: ['Lista_de_Separacao', 'Lista de separação'], com: ['Lista_de_Compras', 'Lista de compras'], loc: ['RMs_por_Localidade', 'RMs detalhadas por localidade'] };
 async function gerar(k, btn) {
   if (precisaBase()) return;
   if (!window.jspdf) { toast('Não consegui carregar o gerador de PDF. Recarregue a página.'); return; }
@@ -1362,7 +1396,7 @@ async function gerar(k, btn) {
   await new Promise(r => setTimeout(r, 30));
   try {
     const useF = $('#rFil').checked, rms = useF ? FR : R.rms, lines = useF ? FL : R.lines, filt = useF ? filterDesc().join(' · ') : '';
-    const doc = k === 'ger' ? repGer(rms, lines, filt) : k === 'sep' ? repSep(rms, filt) : k === 'com' ? repCom(lines, filt) : repLoc(rms, filt);
+    const doc = k === 'atd' ? repAtd(rms, filt) : k === 'ger' ? repGer(rms, lines, filt) : k === 'sep' ? repSep(rms, filt) : k === 'com' ? repCom(lines, filt) : repLoc(rms, filt);
     const blob = doc.output('blob'), dt = (BASE.pend.emissao || '').slice(0, 10).replace(/\//g, '-');
     LAST = { blob, name: `${REP[k][0]}_${dt}.pdf` };
     const pv = $('#prev'); if (pv.dataset.url) URL.revokeObjectURL(pv.dataset.url); pv.dataset.url = URL.createObjectURL(blob); pv.src = pv.dataset.url;
@@ -1565,6 +1599,7 @@ $('#chLoc').addEventListener('click', e => {
 $('#ordC').onclick = () => { ordLoc = 'C'; $('#ordC').setAttribute('aria-pressed', 'true'); $('#ordT').setAttribute('aria-pressed', 'false'); renderVisao(); };
 $('#ordT').onclick = () => { ordLoc = 'T'; $('#ordT').setAttribute('aria-pressed', 'true'); $('#ordC').setAttribute('aria-pressed', 'false'); renderVisao(); };
 $$('[data-rep]').forEach(b => b.onclick = () => gerar(b.dataset.rep, b));
+$('#bAtdPdf').onclick = () => { location.hash = '#relatorios'; setTimeout(() => gerar('atd', $('[data-rep=atd]')), 50); };
 $('#bBaixar').onclick = baixar;
 $$('input[type=file][data-slot]').forEach(i => i.onchange = () => { [...i.files].forEach(takeFile); i.value = ''; });
 for (const id of ['#dPend', '#dEst']) {
