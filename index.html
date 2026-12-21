@@ -1279,6 +1279,32 @@ const AT = (doc, o) => doc.autoTable(Object.assign({ margin: { top: 34, bottom: 
   headStyles: { fillColor: GRN, textColor: 255, fontStyle: 'bold' }, alternateRowStyles: { fillColor: [246, 248, 246] } }, o));
 const H2 = (doc, t, y) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(...GRN); doc.text(t, 12, y); doc.setTextColor(...INK); doc.setFont('helvetica', 'normal'); return y + 3; };
 const yAfter = doc => doc.lastAutoTable.finalY + 8;
+/* Tabela por blocos (cabeçalho da RM + seus itens): um bloco nunca é separado da sua RM entre páginas.
+   As alturas são medidas antes, numa página auxiliar muito alta, com as mesmas colunas e estilos. */
+function ATblocos(doc, o) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), TOP = 34, BOT = H - 16;
+  const blocks = o.blocks.filter(b => b.length);
+  if (!blocks.length) return;
+  const { jsPDF } = window.jspdf, rasc = new jsPDF({ orientation: 'p', unit: 'mm', format: [W, 5000] });
+  const alt = [], body = blocks.flat(); let hHead = 0;
+  AT(rasc, { startY: TOP, head: o.head, body, columnStyles: o.columnStyles, rowPageBreak: 'avoid',
+    didDrawCell: d => { if (d.section === 'head') hHead = Math.max(hHead, d.row.height); else if (d.section === 'body' && d.column.index === 0) alt[d.row.index] = d.row.height; } });
+  let i = 0; const hr = blocks.map(b => b.map(() => alt[i++] || 6)), hb = hr.map(a => a.reduce((x, y) => x + y, 0) + .4);
+  const desenha = (rows, y) => { AT(doc, { startY: y, head: o.head, body: rows, columnStyles: o.columnStyles, rowPageBreak: 'avoid', showHead: 'everyPage' }); return doc.lastAutoTable.finalY; };
+  let y = o.startY, lote = [], usado = 0;
+  const fecha = () => { if (lote.length) { y = desenha(lote.flat(), y); lote = []; usado = 0; } };
+  blocks.forEach((b, k) => {
+    const h = hb[k], cheio = BOT - TOP - hHead;
+    if (h > cheio) {                         // RM maior que uma página: começa onde couber o cabeçalho + 3 primeiros itens e continua na seguinte
+      const ini = hr[k].slice(0, 4).reduce((x, z) => x + z, 0);
+      fecha(); if (y + hHead + ini > BOT) { doc.addPage(); y = TOP; }
+      y = desenha(b, y); return;
+    }
+    if (y + hHead + usado + h > BOT) { fecha(); doc.addPage(); y = TOP; }
+    lote.push(b); usado += h;
+  });
+  fecha();
+}
 function ensure(doc, y, need) { if (y + need > doc.internal.pageSize.getHeight() - 18) { doc.addPage(); return 38; } return y; }
 const st0 = l => l.st === 'N' ? 'não temos' : l.st === 'S' ? 'saldo foi p/ RM mais antiga' : `parcial (falta ${nf(l.falta)})`;
 
@@ -1352,8 +1378,9 @@ function repGer(rms, lines, filt) {
 function grpRows(rms, itemRow, ncol, extra) {
   const body = [];
   for (const r of rms) {
-    body.push([{ content: `RM ${r.nu}   ·   OS ${r.os}   ·   ${r.cr}   ·   negociada em ${s2br(r.dt)} (${r.idade} dias)   ·   ${topS(r.top)}${extra ? '   ·   ' + extra(r) : ''}`, colSpan: ncol, styles: { fillColor: [226, 240, 230], fontStyle: 'bold', textColor: [15, 90, 40] } }]);
-    for (const l of r.lines) body.push(itemRow(l));
+    const bloco = []; body.push(bloco);
+    bloco.push([{ content: `RM ${r.nu}   ·   OS ${r.os}   ·   ${r.cr}   ·   negociada em ${s2br(r.dt)} (${r.idade} dias)   ·   ${topS(r.top)}${extra ? '   ·   ' + extra(r) : ''}`, colSpan: ncol, styles: { fillColor: [226, 240, 230], fontStyle: 'bold', textColor: [15, 90, 40] } }]);
+    for (const l of r.lines) bloco.push(itemRow(l));
   }
   return body;
 }
@@ -1361,8 +1388,8 @@ function repSep(rms, filt) {
   const doc = pdfNew('l'), C = rms.filter(r => r.sit === 'C').sort((a, b) => a.cr.localeCompare(b.cr) || a.dt - b.dt);
   let y = H2(doc, `Lista de separação – ${nf(C.length)} RMs completas, ${nf(C.reduce((s, r) => s + r.n, 0))} linhas`, 39);
   doc.setFontSize(8.5); doc.setTextColor(...MUT); doc.text('Todo o material destas RMs está em estoque. Ordem: localidade e data de negociação. Marque a coluna Conferido na separação.', 12, y + 2);
-  AT(doc, { startY: y + 6, head: [['Cód.', 'Produto', 'Und.', 'Qtd', 'Endereço(s) com saldo', 'Alerta', 'Conferido']],
-    body: grpRows(C, l => [l.cod, prodTxt(l), l.und, nf(l.qtd), endTxt(l.ends), l.alerta ? `Estoque em ${l.undEst}` : '', '[    ]'], 7),
+  ATblocos(doc, { startY: y + 6, head: [['Cód.', 'Produto', 'Und.', 'Qtd', 'Endereço(s) com saldo', 'Alerta', 'Conferido']],
+    blocks: grpRows(C, l => [l.cod, prodTxt(l), l.und, nf(l.qtd), endTxt(l.ends), l.alerta ? `Estoque em ${l.undEst}` : '', '[    ]'], 7),
     columnStyles: { 0: { cellWidth: 16 }, 1: { cellWidth: 90 }, 2: { cellWidth: 12 }, 3: { halign: 'right', cellWidth: 16, fontStyle: 'bold' }, 5: { cellWidth: 26, textColor: [180, 110, 0] }, 6: { cellWidth: 20, halign: 'center' } } });
   if (!C.length) doc.text('Nenhuma RM completa com os filtros atuais.', 12, 50);
   letterhead(doc, 'Lista de separação – RMs completas', filt); return doc;
@@ -1387,15 +1414,16 @@ function repAtd(rms, filt) {
   doc.addPage(); y = H2(doc, 'Detalhe por RM – itens a separar', 39);
   doc.setFontSize(8.5); doc.setTextColor(...MUT);
   doc.text('Por localidade: primeiro as RMs completas, depois as parciais, da mais antiga para a mais nova. Só entram as linhas com quantidade a atender; o que fica pendente aparece no fim de cada RM.', 12, y + 2);
-  const body = []; let cur = null;
+  const blocos = []; let cur = null;
   for (const r of A) {
+    const body = []; blocos.push(body);
     if (r.cr !== cur) { cur = r.cr; const o = loc.get(cur); body.push([{ content: `${cur}  –  ${o.C} RM(s) completa(s), ${o.E} em parte`, colSpan: 8, styles: { fillColor: GRN, textColor: 255, fontStyle: 'bold', fontSize: 9 } }]); }
     body.push([{ content: `RM ${r.nu}   ·   OS ${r.os}   ·   negociada em ${s2br(r.dt)} (${r.idade} dias)   ·   ${topS(r.top)}   ·   ${r.sit === 'C' ? 'COMPLETA' : `EM PARTE: ${r.T + r.P} de ${r.n} itens`}`, colSpan: 8, styles: { fillColor: r.sit === 'C' ? [226, 240, 230] : [252, 241, 220], fontStyle: 'bold', textColor: r.sit === 'C' ? [15, 90, 40] : [140, 90, 0] } }]);
     for (const l of r.lines.filter(l => l.qtd > 0)) body.push([l.cod, prodTxt(l), l.und, nf(l.pend), { content: nf(l.qtd), styles: { fontStyle: 'bold' } }, l.qtd < l.pend ? { content: `PARCIAL – falta ${nf(l.falta)}`, styles: { textColor: [180, 110, 0], fontStyle: 'bold' } } : 'TOTAL', endTxt(l.ends) + (l.alerta ? `  (ATENÇÃO: estoque em ${l.undEst})` : ''), '[    ]']);
     const pend = r.lines.filter(l => l.qtd < l.pend);
     if (pend.length) body.push([{ content: 'Fica pendente: ' + pend.map(l => `${l.cod} ${prodTxt(l).slice(0, 45)} (${nf(l.falta)} ${l.und}${l.st === 'S' ? ', saldo foi p/ RM mais antiga' : l.st === 'N' ? ', não temos' : ''})`).join('; '), colSpan: 8, styles: { fontSize: 7.2, textColor: [170, 40, 30], fontStyle: 'italic' } }]);
   }
-  AT(doc, { startY: y + 6, head: [['Cód.', 'Produto', 'Und.', 'Pendente', 'Qtd a atender', 'Atendimento', 'Endereço(s) com saldo', 'Conferido']], body,
+  ATblocos(doc, { startY: y + 6, head: [['Cód.', 'Produto', 'Und.', 'Pendente', 'Qtd a atender', 'Atendimento', 'Endereço(s) com saldo', 'Conferido']], blocks: blocos,
     columnStyles: { 0: { cellWidth: 15 }, 1: { cellWidth: 82 }, 2: { cellWidth: 11 }, 3: { halign: 'right', cellWidth: 16 }, 4: { halign: 'right', cellWidth: 19 }, 5: { cellWidth: 30 }, 7: { cellWidth: 18, halign: 'center' } } });
   if (!A.length) doc.text('Nenhuma RM com material disponível nos filtros atuais.', 12, 50);
   letterhead(doc, 'Atendimento por RM – o que vamos atender', filt); return doc;
@@ -1415,8 +1443,8 @@ function repCom(lines, filt) {
 function repLoc(rms, filt) {
   const doc = pdfNew('l'), S = [...rms].sort((a, b) => a.cr.localeCompare(b.cr) || a.dt - b.dt);
   const y = H2(doc, `RMs detalhadas por localidade – ${nf(S.length)} RMs`, 39);
-  AT(doc, { startY: y + 1, head: [['Cód.', 'Produto', 'Und.', 'Pendente', 'Qtd a atender', 'Falta', 'Status', 'Endereço(s)']],
-    body: grpRows(S, l => [l.cod, prodTxt(l) + (l.alerta ? ` (estoque em ${l.undEst})` : ''), l.und, nf(l.pend), nf(l.qtd), nf(l.falta), { content: ST[l.st], styles: { textColor: STC[l.st], fontStyle: 'bold' } }, endTxt(l.ends)], 8, r => SIT[r.sit]),
+  ATblocos(doc, { startY: y + 1, head: [['Cód.', 'Produto', 'Und.', 'Pendente', 'Qtd a atender', 'Falta', 'Status', 'Endereço(s)']],
+    blocks: grpRows(S, l => [l.cod, prodTxt(l) + (l.alerta ? ` (estoque em ${l.undEst})` : ''), l.und, nf(l.pend), nf(l.qtd), nf(l.falta), { content: ST[l.st], styles: { textColor: STC[l.st], fontStyle: 'bold' } }, endTxt(l.ends)], 8, r => SIT[r.sit]),
     columnStyles: { 0: { cellWidth: 14 }, 1: { cellWidth: 88 }, 2: { cellWidth: 11 }, 3: { halign: 'right', cellWidth: 17 }, 4: { halign: 'right', cellWidth: 19 }, 5: { halign: 'right', cellWidth: 14 }, 6: { cellWidth: 34 } } });
   letterhead(doc, 'RMs detalhadas por localidade', filt); return doc;
 }
